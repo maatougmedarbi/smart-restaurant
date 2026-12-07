@@ -1,0 +1,122 @@
+// =============================================================================
+// Smart Restaurant - Order Service contract (gRPC), version 1
+//
+// This file is the SOURCE OF TRUTH for the Order Service API. It was written
+// BEFORE the Java code (contract-first). The Java classes are generated from it.
+// A copy lives in order-service/src/main/proto/order.proto (needed so the
+// Docker build can see it) - the two files must stay identical.
+//
+// gRPC status codes used by the service:
+//   INVALID_ARGUMENT    empty order, quantity <= 0, dish not in the given restaurant
+//   NOT_FOUND           unknown order, restaurant or dish
+//   FAILED_PRECONDITION dish not available, forbidden status transition
+//   UNAVAILABLE         Restaurant/Payment service down or circuit breaker open
+//   DEADLINE_EXCEEDED   a downstream call or the client deadline timed out
+//   INTERNAL            unexpected server error
+// A payment REJECTED by the provider is NOT an error: the order is returned
+// with status ORDER_STATUS_PAYMENT_FAILED.
+//
+// Contract evolution rules (so old clients keep working):
+//   - never change or reuse a field number; when removing a field, mark its
+//     number and name as `reserved`
+//   - only ADD new fields (with new numbers) or new enum values
+//   - a breaking change means a new package (smartrestaurant.order.v2)
+// =============================================================================
+syntax = "proto3";
+
+package smartrestaurant.order.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.smartrestaurant.order.grpc";
+option java_outer_classname = "OrderProto";
+
+service OrderService {
+  // Unary: validates dishes (REST call), computes the total, pays (SOAP call).
+  rpc CreateOrder(CreateOrderRequest) returns (OrderResponse);
+
+  // Unary: reads one order.
+  rpc GetOrder(GetOrderRequest) returns (OrderResponse);
+
+  // Unary: restaurant/delivery side moves the order forward
+  // (PREPARING -> OUT_FOR_DELIVERY -> DELIVERED, or CANCELLED).
+  rpc UpdateOrderStatus(UpdateOrderStatusRequest) returns (OrderResponse);
+
+  // Server streaming: the server pushes every status change of one order,
+  // starting with the current status, until DELIVERED / CANCELLED /
+  // PAYMENT_FAILED or until the client cancels.
+  rpc WatchOrder(WatchOrderRequest) returns (stream OrderStatusUpdate);
+}
+
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;  // proto3 rule: first value must be 0
+  ORDER_STATUS_PENDING = 1;
+  ORDER_STATUS_CONFIRMED = 2;
+  ORDER_STATUS_PREPARING = 3;
+  ORDER_STATUS_OUT_FOR_DELIVERY = 4;
+  ORDER_STATUS_DELIVERED = 5;
+  ORDER_STATUS_PAYMENT_FAILED = 6;
+  ORDER_STATUS_CANCELLED = 7;
+}
+
+enum PaymentMethod {
+  PAYMENT_METHOD_UNSPECIFIED = 0;
+  PAYMENT_METHOD_CARD = 1;
+  PAYMENT_METHOD_CASH = 2;
+  PAYMENT_METHOD_WALLET = 3;
+}
+
+message OrderItemRequest {
+  int64 dish_id = 1;
+  int32 quantity = 2;
+}
+
+message CreateOrderRequest {
+  string customer_id = 1;
+  int64 restaurant_id = 2;
+  repeated OrderItemRequest items = 3;
+  PaymentMethod payment_method = 4;
+  string delivery_address = 5;
+}
+
+message OrderItem {
+  int64 dish_id = 1;
+  string name = 2;        // copied from the Restaurant Service at order time
+  int32 quantity = 3;
+  string unit_price = 4;  // decimal as text, e.g. "12.50" (never float for money)
+}
+
+message OrderResponse {
+  int64 order_id = 1;
+  string customer_id = 2;
+  int64 restaurant_id = 3;
+  repeated OrderItem items = 4;
+  string total_amount = 5;   // decimal as text
+  string currency = 6;       // always "TND"
+  OrderStatus status = 7;
+  string transaction_id = 8; // from the Payment Service, empty if none
+  string status_message = 9;
+  google.protobuf.Timestamp created_at = 10;
+  string delivery_address = 11;
+}
+
+message GetOrderRequest {
+  int64 order_id = 1;
+}
+
+message UpdateOrderStatusRequest {
+  int64 order_id = 1;
+  OrderStatus new_status = 2;
+}
+
+message WatchOrderRequest {
+  int64 order_id = 1;
+}
+
+message OrderStatusUpdate {
+  int64 order_id = 1;
+  OrderStatus status = 2;
+  string message = 3;
+  google.protobuf.Timestamp changed_at = 4;
+}
