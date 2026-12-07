@@ -18,6 +18,13 @@ grpc:
     port: ${GRPC_PORT:9090}
     reflection-service-enabled: true
 
+# Downstream service called over REST (explicit timeouts on every network call)
+restaurant:
+  service:
+    url: ${RESTAURANT_SERVICE_URL:http://localhost:8081}
+    connect-timeout-ms: ${RESTAURANT_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${RESTAURANT_READ_TIMEOUT_MS:3000}
+
 management:
   endpoints:
     web:
