@@ -1,0 +1,14 @@
+<!-- Amount above PAYMENT_MAX_AMOUNT (500): normal response with status REJECTED, not a fault -->
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                  xmlns:pay="http://smartrestaurant.com/payment">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <pay:ProcessPaymentRequest>
+      <pay:orderId>43</pay:orderId>
+      <pay:customerId>customer-1</pay:customerId>
+      <pay:amount>600.00</pay:amount>
+      <pay:currency>TND</pay:currency>
+      <pay:method>CARD</pay:method>
+    </pay:ProcessPaymentRequest>
+  </soapenv:Body>
+</soapenv:Envelope>

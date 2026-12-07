@@ -1,0 +1,11 @@
+<!-- Replace TX-REPLACE-ME with the transactionId returned by process-payment.xml.
+     An unknown id gives the fault "TRANSACTION_NOT_FOUND: ..." -->
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                  xmlns:pay="http://smartrestaurant.com/payment">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <pay:VerifyPaymentRequest>
+      <pay:transactionId>TX-REPLACE-ME</pay:transactionId>
+    </pay:VerifyPaymentRequest>
+  </soapenv:Body>
+</soapenv:Envelope>
