@@ -1,0 +1,7 @@
+# Local development only (no Docker, no PostgreSQL needed): in-memory H2 database.
+# Activate with the Spring profile "local". Contains no real secret.
+spring:
+  datasource:
+    url: jdbc:h2:mem:orderdb
+    username: sa
+    password: ""
