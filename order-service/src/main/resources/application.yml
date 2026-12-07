@@ -25,6 +25,13 @@ restaurant:
     connect-timeout-ms: ${RESTAURANT_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${RESTAURANT_READ_TIMEOUT_MS:3000}
 
+# Payment Service called over SOAP (explicit timeouts on every network call)
+payment:
+  service:
+    url: ${PAYMENT_SERVICE_URL:http://localhost:8083/ws}
+    connect-timeout-ms: ${PAYMENT_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${PAYMENT_READ_TIMEOUT_MS:3000}
+
 management:
   endpoints:
     web:

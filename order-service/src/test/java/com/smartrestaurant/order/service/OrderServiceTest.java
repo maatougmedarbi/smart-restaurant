@@ -1,20 +1,25 @@
 package com.smartrestaurant.order.service;
 
 import com.smartrestaurant.order.client.DishDto;
+import com.smartrestaurant.order.client.PaymentClient;
+import com.smartrestaurant.order.client.PaymentResult;
 import com.smartrestaurant.order.client.RestaurantClient;
 import com.smartrestaurant.order.exception.DishNotFoundException;
 import com.smartrestaurant.order.exception.DishUnavailableException;
+import com.smartrestaurant.order.exception.DownstreamUnavailableException;
 import com.smartrestaurant.order.exception.InvalidOrderException;
 import com.smartrestaurant.order.exception.InvalidStatusTransitionException;
 import com.smartrestaurant.order.model.CustomerOrder;
 import com.smartrestaurant.order.model.OrderStatus;
 import com.smartrestaurant.order.model.PaymentMethod;
 import com.smartrestaurant.order.repository.OrderRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -26,7 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
-/** Unit tests of the business logic: no Spring, no database, the REST client is mocked. */
+/** Unit tests of the business logic: no Spring, no database; REST and SOAP clients are mocked. */
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
 
@@ -34,28 +39,70 @@ class OrderServiceTest {
     private OrderRepository orderRepository;
     @Mock
     private RestaurantClient restaurantClient;
+    @Mock
+    private PaymentClient paymentClient;
+    @Mock
+    private OrderEventPublisher eventPublisher;
     @InjectMocks
     private OrderService orderService;
 
+    @BeforeEach
+    void stubSave() {
+        // behaves like the database: assigns an id
+        lenient().when(orderRepository.save(any(CustomerOrder.class))).thenAnswer(i -> {
+            CustomerOrder o = i.getArgument(0);
+            ReflectionTestUtils.setField(o, "id", 1L);
+            return o;
+        });
+    }
+
     private DishDto dish(long id, long restaurantId, String price, boolean available) {
         return new DishDto(id, restaurantId, "Dish " + id, "desc", new BigDecimal(price), available, "MAIN");
+    }
+
+    private void paymentReturns(PaymentResult result) {
+        when(paymentClient.process(any(), any(), any(), any(), any())).thenReturn(result);
     }
 
     private CustomerOrder create(List<OrderItemCommand> items) {
         return orderService.createOrder("c1", 10L, items, PaymentMethod.CARD, "Monastir");
     }
 
+    private CustomerOrder pendingOrder() {
+        CustomerOrder order = new CustomerOrder("c1", 10L, "Monastir", PaymentMethod.CARD);
+        ReflectionTestUtils.setField(order, "id", 1L);
+        return order;
+    }
+
     @Test
-    void createOrder_computesTotalAndStartsPending() {
+    void createOrder_approvedPayment_confirmsAndComputesTotal() {
         when(restaurantClient.findDish(1L)).thenReturn(Optional.of(dish(1, 10, "12.50", true)));
         when(restaurantClient.findDish(2L)).thenReturn(Optional.of(dish(2, 10, "6.00", true)));
-        lenient().when(orderRepository.save(any(CustomerOrder.class))).thenAnswer(i -> i.getArgument(0));
+        paymentReturns(new PaymentResult("TX-1", true, "Payment approved"));
 
         CustomerOrder order = create(List.of(new OrderItemCommand(1, 2), new OrderItemCommand(2, 1)));
 
         assertEquals(new BigDecimal("31.00"), order.getTotalAmount());
-        assertEquals(OrderStatus.PENDING, order.getStatus());
+        assertEquals(OrderStatus.CONFIRMED, order.getStatus());
+        assertEquals("TX-1", order.getTransactionId());
         assertEquals(2, order.getItems().size());
+    }
+
+    @Test
+    void createOrder_rejectedPayment_paymentFailed() {
+        when(restaurantClient.findDish(1L)).thenReturn(Optional.of(dish(1, 10, "12.50", true)));
+        paymentReturns(new PaymentResult("TX-2", false, "limit exceeded"));
+
+        assertEquals(OrderStatus.PAYMENT_FAILED, create(List.of(new OrderItemCommand(1, 1))).getStatus());
+    }
+
+    @Test
+    void createOrder_paymentServiceDown_orderStaysPending() {
+        when(restaurantClient.findDish(1L)).thenReturn(Optional.of(dish(1, 10, "12.50", true)));
+        when(paymentClient.process(any(), any(), any(), any(), any()))
+                .thenThrow(new DownstreamUnavailableException("payment-service", new RuntimeException("down")));
+
+        assertEquals(OrderStatus.PENDING, create(List.of(new OrderItemCommand(1, 1))).getStatus());
     }
 
     @Test
@@ -84,20 +131,13 @@ class OrderServiceTest {
 
     @Test
     void updateStatus_allowedTransition() {
-        CustomerOrder order = new CustomerOrder("c1", 10L, "Monastir", PaymentMethod.CARD);
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
-        when(orderRepository.save(any(CustomerOrder.class))).thenAnswer(i -> i.getArgument(0));
-
-        CustomerOrder updated = orderService.updateStatus(1L, OrderStatus.CONFIRMED);
-
-        assertEquals(OrderStatus.CONFIRMED, updated.getStatus());
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(pendingOrder()));
+        assertEquals(OrderStatus.CONFIRMED, orderService.updateStatus(1L, OrderStatus.CONFIRMED).getStatus());
     }
 
     @Test
     void updateStatus_forbiddenTransition_throws() {
-        CustomerOrder order = new CustomerOrder("c1", 10L, "Monastir", PaymentMethod.CARD);
-        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
-
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(pendingOrder()));
         assertThrows(InvalidStatusTransitionException.class,
                 () -> orderService.updateStatus(1L, OrderStatus.DELIVERED));
     }
