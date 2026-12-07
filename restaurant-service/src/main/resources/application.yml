@@ -1,0 +1,37 @@
+# All runtime configuration comes from environment variables (cloud-native, 12-factor).
+# DB_USER and DB_PASSWORD have NO default on purpose: the service refuses to start without them.
+server:
+  port: ${SERVER_PORT:8081}
+  # Behind the API Gateway: build Location headers from X-Forwarded-* headers
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: restaurant-service
+  # Validation messages always in English, whatever the client's Accept-Language
+  web:
+    locale: en
+    locale-resolver: fixed
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/restaurantdb}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    # Keep database access inside the service layer (no lazy loading during JSON rendering)
+    open-in-view: false
+
+# Only health and info are exposed over HTTP
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+# Swagger UI at /swagger-ui.html, OpenAPI document at /v3/api-docs (and /v3/api-docs.yaml)
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+# No logging.file.* property: Spring Boot logs to standard output only
