@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:sch="http://smartrestaurant.com/payment" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="http://smartrestaurant.com/payment" targetNamespace="http://smartrestaurant.com/payment">
+  <wsdl:types>
+    <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified" targetNamespace="http://smartrestaurant.com/payment">
+
+    <xs:simpleType name="PaymentMethod">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="CARD"/>
+            <xs:enumeration value="CASH"/>
+            <xs:enumeration value="WALLET"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="PaymentStatus">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="APPROVED"/>
+            <xs:enumeration value="REJECTED"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:element name="ProcessPaymentRequest">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="orderId" type="xs:long"/>
+                <xs:element name="customerId" type="xs:string"/>
+                <xs:element name="amount" type="xs:decimal"/>
+                <xs:element name="currency" type="xs:string"/>
+                <xs:element name="method" type="tns:PaymentMethod"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="ProcessPaymentResponse">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="transactionId" type="xs:string"/>
+                <xs:element name="orderId" type="xs:long"/>
+                <xs:element name="status" type="tns:PaymentStatus"/>
+                <xs:element name="message" type="xs:string"/>
+                <xs:element name="processedAt" type="xs:dateTime"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="VerifyPaymentRequest">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="transactionId" type="xs:string"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="VerifyPaymentResponse">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="transactionId" type="xs:string"/>
+                <xs:element name="orderId" type="xs:long"/>
+                <xs:element name="status" type="tns:PaymentStatus"/>
+                <xs:element name="amount" type="xs:decimal"/>
+                <xs:element name="currency" type="xs:string"/>
+                <xs:element name="processedAt" type="xs:dateTime"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+</xs:schema>
+  </wsdl:types>
+  <wsdl:message name="VerifyPaymentResponse">
+    <wsdl:part element="tns:VerifyPaymentResponse" name="VerifyPaymentResponse">
+    </wsdl:part>
+  </wsdl:message>
+  <wsdl:message name="ProcessPaymentResponse">
+    <wsdl:part element="tns:ProcessPaymentResponse" name="ProcessPaymentResponse">
+    </wsdl:part>
+  </wsdl:message>
+  <wsdl:message name="VerifyPaymentRequest">
+    <wsdl:part element="tns:VerifyPaymentRequest" name="VerifyPaymentRequest">
+    </wsdl:part>
+  </wsdl:message>
+  <wsdl:message name="ProcessPaymentRequest">
+    <wsdl:part element="tns:ProcessPaymentRequest" name="ProcessPaymentRequest">
+    </wsdl:part>
+  </wsdl:message>
+  <wsdl:portType name="PaymentPort">
+    <wsdl:operation name="VerifyPayment">
+      <wsdl:input message="tns:VerifyPaymentRequest" name="VerifyPaymentRequest">
+    </wsdl:input>
+      <wsdl:output message="tns:VerifyPaymentResponse" name="VerifyPaymentResponse">
+    </wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="ProcessPayment">
+      <wsdl:input message="tns:ProcessPaymentRequest" name="ProcessPaymentRequest">
+    </wsdl:input>
+      <wsdl:output message="tns:ProcessPaymentResponse" name="ProcessPaymentResponse">
+    </wsdl:output>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="PaymentPortSoap11" type="tns:PaymentPort">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="VerifyPayment">
+      <soap:operation soapAction=""/>
+      <wsdl:input name="VerifyPaymentRequest">
+        <soap:body use="literal"/>
+      </wsdl:input>
+      <wsdl:output name="VerifyPaymentResponse">
+        <soap:body use="literal"/>
+      </wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="ProcessPayment">
+      <soap:operation soapAction=""/>
+      <wsdl:input name="ProcessPaymentRequest">
+        <soap:body use="literal"/>
+      </wsdl:input>
+      <wsdl:output name="ProcessPaymentResponse">
+        <soap:body use="literal"/>
+      </wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="PaymentPortService">
+    <wsdl:port binding="tns:PaymentPortSoap11" name="PaymentPortSoap11">
+      <soap:address location="http://localhost:8083/ws"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>
