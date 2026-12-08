@@ -50,10 +50,19 @@ management:
       probes:
         enabled: true
 
-# Resilience of the SOAP call to the Payment Service (safe to retry: the Payment Service is idempotent by orderId)
+# Resilience of the calls to the other services:
+#  - payment: SOAP call, safe to retry because the Payment Service is idempotent by orderId
+#  - restaurant: REST GET, safe to retry because GET is idempotent
 resilience4j:
   retry:
     instances:
+      restaurant:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          - com.smartrestaurant.order.exception.DownstreamUnavailableException
       payment:
         max-attempts: 3
         wait-duration: 300ms
@@ -63,6 +72,15 @@ resilience4j:
           - com.smartrestaurant.order.exception.DownstreamUnavailableException
   circuitbreaker:
     instances:
+      restaurant:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 4
+        minimum-number-of-calls: 4
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 1
+        record-exceptions:
+          - com.smartrestaurant.order.exception.DownstreamUnavailableException
       payment:
         sliding-window-type: COUNT_BASED
         sliding-window-size: 4

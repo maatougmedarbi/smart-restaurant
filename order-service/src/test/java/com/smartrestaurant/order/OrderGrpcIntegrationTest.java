@@ -15,6 +15,8 @@ import com.smartrestaurant.order.grpc.OrderStatusUpdate;
 import com.smartrestaurant.order.grpc.PaymentMethod;
 import com.smartrestaurant.order.grpc.UpdateOrderStatusRequest;
 import com.smartrestaurant.order.grpc.WatchOrderRequest;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.grpc.ManagedChannel;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -157,6 +159,14 @@ class OrderGrpcIntegrationTest {
                 .setPaymentMethod(PaymentMethod.PAYMENT_METHOD_CARD).setDeliveryAddress("Monastir").build();
         StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> stub.createOrder(empty));
         assertEquals(Status.Code.INVALID_ARGUMENT, codeOf(e));
+    }
+
+    @Test
+    void createOrder_restaurantCircuitOpen_unavailable() {
+        when(restaurantClient.findDish(1L)).thenThrow(CallNotPermittedException
+                .createCallNotPermittedException(CircuitBreaker.ofDefaults("restaurant")));
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> stub.createOrder(request(1, 1)));
+        assertEquals(Status.Code.UNAVAILABLE, codeOf(e));
     }
 
     @Test
