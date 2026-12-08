@@ -93,7 +93,19 @@ class OrderServiceTest {
         when(restaurantClient.findDish(1L)).thenReturn(Optional.of(dish(1, 10, "12.50", true)));
         paymentReturns(new PaymentResult("TX-2", false, "limit exceeded"));
 
-        assertEquals(OrderStatus.PAYMENT_FAILED, create(List.of(new OrderItemCommand(1, 1))).getStatus());
+        CustomerOrder order = create(List.of(new OrderItemCommand(1, 1)));
+        assertEquals(OrderStatus.PAYMENT_FAILED, order.getStatus());
+        assertEquals("Payment rejected: limit exceeded", order.getStatusMessage());
+    }
+
+    @Test
+    void createOrder_rejectedWithPrefixedMessage_prefixNotDuplicated() {
+        when(restaurantClient.findDish(1L)).thenReturn(Optional.of(dish(1, 10, "12.50", true)));
+        // message exactly as the Payment Service sends it
+        paymentReturns(new PaymentResult("TX-3", false, "Payment rejected: customer is blocked"));
+
+        assertEquals("Payment rejected: customer is blocked",
+                create(List.of(new OrderItemCommand(1, 1))).getStatusMessage());
     }
 
     @Test
