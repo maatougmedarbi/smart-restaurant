@@ -1,0 +1,148 @@
+# Smart Restaurant - the whole application starts with:  docker compose up --build
+# Requires a .env file (copy .env.example to .env). No secret is stored in this repository.
+
+name: smart-restaurant
+
+x-java-healthcheck: &java-healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 40s
+
+services:
+  # ------------------------------------------------------------------ API Gateway (single entry point)
+  api-gateway:
+    build: ./api-gateway
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      order-service:
+        condition: service_healthy
+      restaurant-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [smart-restaurant-net]
+
+  # ------------------------------------------------------------------ Restaurant Service (REST)
+  restaurant-service:
+    build: ./restaurant-service
+    environment:
+      SERVER_PORT: "8081"
+      DB_URL: jdbc:postgresql://restaurant-db:5432/${RESTAURANT_DB_NAME:?copy .env.example to .env}
+      DB_USER: ${RESTAURANT_DB_USER:?copy .env.example to .env}
+      DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:?copy .env.example to .env}
+    ports:
+      - "${RESTAURANT_PORT:-8081}:8081"   # direct access, for tests and demo
+    depends_on:
+      restaurant-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8081/actuator/health || exit 1"]
+      <<: *java-healthcheck
+    networks: [smart-restaurant-net]
+
+  restaurant-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${RESTAURANT_DB_NAME:?copy .env.example to .env}
+      POSTGRES_USER: ${RESTAURANT_DB_USER:?copy .env.example to .env}
+      POSTGRES_PASSWORD: ${RESTAURANT_DB_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - restaurant-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [smart-restaurant-net]
+
+  # ------------------------------------------------------------------ Payment Service (SOAP)
+  payment-service:
+    build: ./payment-service
+    environment:
+      SERVER_PORT: "8083"
+      DB_URL: jdbc:postgresql://payment-db:5432/${PAYMENT_DB_NAME:?copy .env.example to .env}
+      DB_USER: ${PAYMENT_DB_USER:?copy .env.example to .env}
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?copy .env.example to .env}
+      PAYMENT_SIMULATED_DELAY_MS: ${PAYMENT_SIMULATED_DELAY_MS:-0}   # set to 5000 to demo a timeout
+      PAYMENT_MAX_AMOUNT: ${PAYMENT_MAX_AMOUNT:-500}
+    ports:
+      - "${PAYMENT_PORT:-8083}:8083"      # direct access (WSDL at /ws/payment.wsdl), for tests and demo
+    depends_on:
+      payment-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8083/actuator/health || exit 1"]
+      <<: *java-healthcheck
+    networks: [smart-restaurant-net]
+
+  payment-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${PAYMENT_DB_NAME:?copy .env.example to .env}
+      POSTGRES_USER: ${PAYMENT_DB_USER:?copy .env.example to .env}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - payment-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [smart-restaurant-net]
+
+  # ------------------------------------------------------------------ Order Service (gRPC)
+  order-service:
+    build: ./order-service
+    environment:
+      SERVER_PORT: "8082"
+      GRPC_PORT: "9090"
+      DB_URL: jdbc:postgresql://order-db:5432/${ORDER_DB_NAME:?copy .env.example to .env}
+      DB_USER: ${ORDER_DB_USER:?copy .env.example to .env}
+      DB_PASSWORD: ${ORDER_DB_PASSWORD:?copy .env.example to .env}
+      # other services are reached through Docker's DNS (service names)
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8081
+      PAYMENT_SERVICE_URL: http://payment-service:8083/ws
+      PAYMENT_READ_TIMEOUT_MS: ${PAYMENT_READ_TIMEOUT_MS:-3000}
+    ports:
+      - "${ORDER_HTTP_PORT:-8082}:8082"   # Actuator (health, circuit breaker state), for the demo
+      - "${ORDER_GRPC_PORT:-9090}:9090"   # direct gRPC access (the gateway also proxies gRPC)
+    depends_on:
+      order-db:
+        condition: service_healthy
+      restaurant-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8082/actuator/health || exit 1"]
+      <<: *java-healthcheck
+    networks: [smart-restaurant-net]
+
+  order-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${ORDER_DB_NAME:?copy .env.example to .env}
+      POSTGRES_USER: ${ORDER_DB_USER:?copy .env.example to .env}
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - order-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [smart-restaurant-net]
+
+networks:
+  smart-restaurant-net:
+    driver: bridge
+
+volumes:
+  restaurant-db-data:
+  payment-db-data:
+  order-db-data:
