@@ -106,7 +106,7 @@ public class OrderService {
             if (payment.approved()) {
                 order.changeStatus(OrderStatus.CONFIRMED, "Payment approved");
             } else {
-                order.changeStatus(OrderStatus.PAYMENT_FAILED, shorten("Payment rejected: " + payment.message()));
+                order.changeStatus(OrderStatus.PAYMENT_FAILED, shorten(rejectionMessage(payment.message())));
             }
         } catch (PaymentFaultException e) {
             order.changeStatus(OrderStatus.PAYMENT_FAILED, shorten("Payment error: " + e.getMessage()));
@@ -115,6 +115,14 @@ public class OrderService {
             log.warn("Payment service unavailable for order {}", order.getId(), e);
             order.changeStatus(OrderStatus.PENDING, "Payment service unavailable, order kept pending");
         }
+    }
+
+    /** The Payment Service already starts its message with "Payment rejected": do not add the prefix twice. */
+    private static String rejectionMessage(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return "Payment rejected";
+        }
+        return reason.startsWith("Payment rejected") ? reason : "Payment rejected: " + reason;
     }
 
     private static String shorten(String text) {
