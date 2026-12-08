@@ -46,11 +46,12 @@ Requirements: Docker Desktop (Compose v2). Nothing else: the Java code is compil
 (multi-stage Dockerfiles).
 
 ```powershell
-copy .env.example .env          # then change the passwords in .env (this file is git-ignored)
-docker compose up --build -d    # first build takes a few minutes (Maven downloads)
+docker compose up --build -d    # one command; the first build takes a few minutes (Maven downloads)
 docker compose ps               # wait until the 7 containers are "healthy"
 ```
 
+No `.env` file is needed: without one, Compose uses development defaults (the values of `.env.example`).
+To choose your own passwords or ports, copy `.env.example` to `.env` (git-ignored) and edit it.
 If port 8080 is already used on your machine, set `GATEWAY_PORT=8088` (or another free port) in `.env`.
 Same idea for `RESTAURANT_PORT`, `ORDER_HTTP_PORT`, `PAYMENT_PORT` and `ORDER_GRPC_PORT`.
 
@@ -84,15 +85,25 @@ curl.exe http://localhost:8080/api/v1/dishes/999        # 404 with the common er
 curl.exe -X POST http://localhost:8083/ws -H "Content-Type: text/xml; charset=utf-8" --data-binary "@payment-service/requests/process-payment.xml"
 ```
 
-**gRPC**: Postman (New, gRPC, `localhost:8080`, use server reflection) or
-[grpcurl](https://github.com/fullstorydev/grpcurl):
+**gRPC**: all the main scenarios (create, get, `WatchOrder` stream, every error code, refused payments) are
+in one script, run with [grpcurl](https://github.com/fullstorydev/grpcurl) (Linux, macOS or Git Bash):
 
 ```bash
-grpcurl -plaintext localhost:8080 list
-grpcurl -plaintext -d '{"customer_id":"C-100","restaurant_id":1,"items":[{"dish_id":1,"quantity":2}],"payment_method":"PAYMENT_METHOD_CARD","delivery_address":"12 Rue de Carthage, Tunis"}' localhost:8080 smartrestaurant.order.v1.OrderService/CreateOrder
-grpcurl -plaintext -d '{"order_id":1}' localhost:8080 smartrestaurant.order.v1.OrderService/WatchOrder        # keep it open
-grpcurl -plaintext -d '{"order_id":1,"new_status":"ORDER_STATUS_PREPARING"}' localhost:8080 smartrestaurant.order.v1.OrderService/UpdateOrderStatus
+bash scripts/grpc-scenarios.sh                  # or: bash scripts/grpc-scenarios.sh localhost:8088
 ```
+
+Or call one RPC at a time. `-max-time` is the **client deadline** (sent to the server in the `grpc-timeout`
+header): without an answer in time, the call ends with `DEADLINE_EXCEEDED`.
+
+```bash
+grpcurl -plaintext -max-time 10 localhost:8080 list
+grpcurl -plaintext -max-time 10 -d '{"customer_id":"C-100","restaurant_id":1,"items":[{"dish_id":1,"quantity":2}],"payment_method":"PAYMENT_METHOD_CARD","delivery_address":"12 Rue de Carthage, Tunis"}' localhost:8080 smartrestaurant.order.v1.OrderService/CreateOrder
+grpcurl -plaintext -max-time 300 -d '{"order_id":1}' localhost:8080 smartrestaurant.order.v1.OrderService/WatchOrder        # keep it open
+grpcurl -plaintext -max-time 10 -d '{"order_id":1,"new_status":"ORDER_STATUS_PREPARING"}' localhost:8080 smartrestaurant.order.v1.OrderService/UpdateOrderStatus
+```
+
+Postman works too (New, gRPC, `localhost:8080`, "Use server reflection"), but its gRPC requests cannot be
+exported into a collection file: that is why the gRPC scenarios are in the script.
 
 Expected results:
 
@@ -124,6 +135,9 @@ payment-service is **idempotent by orderId** and the REST call is a `GET`. Detai
    fallback. The payment-service logs show `Idempotent replay` for the 2nd and 3rd attempts: the customer is
    charged once only. Set the value back to `0` and run `docker compose up -d payment-service` again: the order,
    still `PENDING`, becomes `CONFIRMED` with the transaction stored during the timeout.
+   **Client deadline**: while the payment is slow, create an order with a short deadline (`-max-time 3`
+   instead of `10` in the `CreateOrder` command above). The client stops waiting after 3 s with
+   `Code: DeadlineExceeded`; the order is not lost, it is stored as `PENDING` and confirmed later.
 3. **Restaurant service down**: `docker compose stop restaurant-service`, then create orders. They are refused
    with `UNAVAILABLE` (an order cannot be checked without its dishes); after a few failures the `restaurant`
    circuit breaker is `OPEN` and the answer comes back at once. Restore with
@@ -156,7 +170,8 @@ order-service/        gRPC service (README inside)
 payment-service/      SOAP service (README inside, sample SOAP requests in requests/)
 contracts/            OpenAPI, XSD/WSDL, proto
 postman/              Postman collection (REST + SOAP)
+scripts/              grpcurl script with the main gRPC scenarios
 docs/                 report sections (French)
 docker-compose.yml    the whole system
-.env.example          every configuration variable (copy it to .env)
+.env.example          every configuration variable with its default (copy it to .env to change them)
 ```

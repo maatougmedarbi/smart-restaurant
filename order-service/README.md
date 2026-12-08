@@ -42,6 +42,8 @@ Errors are mapped to gRPC status codes (one `@GrpcAdvice`):
 | `INTERNAL` | unexpected error (details only in the logs) |
 
 A client that sets a deadline gets `DEADLINE_EXCEEDED` from gRPC itself when the deadline expires.
+Client deadlines are used in `scripts/grpc-scenarios.sh` (`grpcurl -max-time`, 10 s per call, 60 s for the
+stream) and in `OrderGrpcIntegrationTest` (`withDeadlineAfter`).
 
 ## Resilience (Resilience4j)
 
