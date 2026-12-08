@@ -1,0 +1,1052 @@
+{
+  "info": {
+    "_postman_id": "657868a1-a74f-5d82-98ea-77f439781034",
+    "name": "Smart Restaurant - Restaurant (REST) and Payment (SOAP) - Sajed",
+    "description": "Every Restaurant Service endpoint with success and error cases, and the Payment Service SOAP operations sent as raw XML POSTs (Content-Type text/xml).\n\nRun the whole collection with the Collection Runner, in order: later requests reuse the ids saved by earlier ones (restaurantId, dishId, transactionId). Every request has tests.\n\nVariables: restaurantUrl (default http://localhost:8081) and paymentUrl (default http://localhost:8083). Payment requests use orderIds 900042+ so they never collide with real orders created by the Order Service.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "restaurantUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "paymentUrl",
+      "value": "http://localhost:8083"
+    },
+    {
+      "key": "restaurantId",
+      "value": ""
+    },
+    {
+      "key": "dishId",
+      "value": ""
+    },
+    {
+      "key": "transactionId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0 - Health",
+      "item": [
+        {
+          "name": "Restaurant Service health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/actuator/health"
+          }
+        },
+        {
+          "name": "Payment Service health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{paymentUrl}}/actuator/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1 - Restaurants (REST)",
+      "item": [
+        {
+          "name": "List restaurants",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"3 seeded restaurants or more\", () => pm.expect(pm.response.json().length).to.be.at.least(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants"
+          }
+        },
+        {
+          "name": "List restaurants by cuisine (Italian)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"only Italian\", () => pm.response.json().forEach(r => pm.expect(r.cuisineType).to.eql(\"Italian\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants?cuisineType=Italian"
+          }
+        },
+        {
+          "name": "Get restaurant 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Pizza Napoli\", () => pm.expect(pm.response.json().name).to.eql(\"Pizza Napoli\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/1"
+          }
+        },
+        {
+          "name": "Get restaurant - not found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"error JSON\", () => { const e = pm.response.json(); pm.expect(e.status).to.eql(404); pm.expect(e.path).to.eql(\"/api/v1/restaurants/99999\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/99999"
+          }
+        },
+        {
+          "name": "Create restaurant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Location header\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/v1/restaurants/\"));",
+                  "pm.collectionVariables.set(\"restaurantId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/restaurants",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Le Golfe\",\n  \"address\": \"Port El Kantaoui, Sousse\",\n  \"cuisineType\": \"Seafood\",\n  \"phone\": \"+21673000099\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create restaurant - invalid (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"fieldErrors on name and address\", () => { const f = pm.response.json().fieldErrors.map(e => e.field); pm.expect(f).to.include(\"name\"); pm.expect(f).to.include(\"address\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/restaurants",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"address\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update restaurant (PUT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"name updated\", () => pm.expect(pm.response.json().name).to.eql(\"Le Golfe Bleu\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/{{restaurantId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Le Golfe Bleu\",\n  \"address\": \"Port El Kantaoui, Sousse\",\n  \"cuisineType\": \"Seafood\",\n  \"phone\": \"+21673000099\",\n  \"active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 - Dishes (REST)",
+      "item": [
+        {
+          "name": "List dishes of restaurant 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/1/dishes"
+          }
+        },
+        {
+          "name": "List available dishes of restaurant 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"all available, no Cola\", () => pm.response.json().forEach(d => { pm.expect(d.available).to.be.true; pm.expect(d.name).to.not.eql(\"Cola\"); }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/1/dishes?available=true"
+          }
+        },
+        {
+          "name": "List dishes - unknown restaurant (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/99999/dishes"
+          }
+        },
+        {
+          "name": "Get dish 1 (called by the Order Service)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"contract shape\", () => { const d = pm.response.json(); pm.expect(d).to.have.all.keys(\"id\",\"restaurantId\",\"name\",\"description\",\"price\",\"available\",\"category\"); pm.expect(d.price).to.eql(12.5); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/dishes/1"
+          }
+        },
+        {
+          "name": "Get dish 4 (Cola, unavailable)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"unavailable\", () => pm.expect(pm.response.json().available).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/dishes/4"
+          }
+        },
+        {
+          "name": "Get dish - not found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"message\", () => pm.expect(pm.response.json().message).to.eql(\"Dish with id 99999 not found\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/dishes/99999"
+          }
+        },
+        {
+          "name": "Get dish - invalid id (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/dishes/abc"
+          }
+        },
+        {
+          "name": "Create dish",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Location points to /api/v1/dishes/{id}\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(\"/api/v1/dishes/\"));",
+                  "pm.collectionVariables.set(\"dishId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/{{restaurantId}}/dishes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Grilled Sea Bream\",\n  \"description\": \"Fresh fish of the day\",\n  \"price\": 38.0,\n  \"category\": \"MAIN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create dish - price 0 (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"fieldErrors on price\", () => pm.expect(pm.response.json().fieldErrors[0]).to.eql({field: \"price\", message: \"must be greater than or equal to 0.01\"}));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/1/dishes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Free Pizza\",\n  \"price\": 0,\n  \"category\": \"MAIN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create dish - unknown category (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"fieldErrors on category\", () => pm.expect(pm.response.json().fieldErrors[0].field).to.eql(\"category\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/1/dishes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Couscous\",\n  \"price\": 12.0,\n  \"category\": \"PASTA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create dish - unknown restaurant (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/99999/dishes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ghost Dish\",\n  \"price\": 10.0,\n  \"category\": \"MAIN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update dish (PUT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"price updated\", () => pm.expect(pm.response.json().price).to.eql(39.5));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/dishes/{{dishId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Grilled Sea Bream\",\n  \"description\": \"Fresh fish of the day, lemon and olive oil\",\n  \"price\": 39.5,\n  \"available\": true,\n  \"category\": \"MAIN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Change dish availability (PATCH)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"now unavailable\", () => pm.expect(pm.response.json().available).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/dishes/{{dishId}}/availability",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"available\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Change availability - missing value (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 Bad Request\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{restaurantUrl}}/api/v1/dishes/{{dishId}}/availability",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete dish",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/dishes/{{dishId}}"
+          }
+        },
+        {
+          "name": "Delete restaurant (and its dishes)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/{{restaurantId}}"
+          }
+        },
+        {
+          "name": "Get deleted restaurant (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{restaurantUrl}}/api/v1/restaurants/{{restaurantId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 - Payment (SOAP)",
+      "item": [
+        {
+          "name": "Get WSDL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"two operations\", () => { const w = pm.response.text(); pm.expect(w).to.include('name=\"ProcessPayment\"'); pm.expect(w).to.include('name=\"VerifyPayment\"'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{paymentUrl}}/ws/payment.wsdl"
+          }
+        },
+        {
+          "name": "ProcessPayment - approved",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status APPROVED\", () => pm.expect(pm.response.text()).to.match(/status>APPROVED</));",
+                  "const m = pm.response.text().match(/transactionId>(TX-[^<]+)</);",
+                  "pm.test(\"transactionId TX-...\", () => pm.expect(m).to.not.be.null);",
+                  "if (m) { pm.collectionVariables.set(\"transactionId\", m[1]); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:ProcessPaymentRequest>\n      <pay:orderId>900042</pay:orderId>\n      <pay:customerId>customer-1</pay:customerId>\n      <pay:amount>31.50</pay:amount>\n      <pay:currency>TND</pay:currency>\n      <pay:method>CARD</pay:method>\n    </pay:ProcessPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "ProcessPayment - same order again (idempotent)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"same transactionId, no double charge\", () => pm.expect(pm.response.text()).to.include(pm.collectionVariables.get(\"transactionId\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:ProcessPaymentRequest>\n      <pay:orderId>900042</pay:orderId>\n      <pay:customerId>customer-1</pay:customerId>\n      <pay:amount>31.50</pay:amount>\n      <pay:currency>TND</pay:currency>\n      <pay:method>CARD</pay:method>\n    </pay:ProcessPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "ProcessPayment - above max amount (REJECTED, not a fault)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status REJECTED\", () => pm.expect(pm.response.text()).to.match(/status>REJECTED</));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:ProcessPaymentRequest>\n      <pay:orderId>900043</pay:orderId>\n      <pay:customerId>customer-1</pay:customerId>\n      <pay:amount>600.00</pay:amount>\n      <pay:currency>TND</pay:currency>\n      <pay:method>CARD</pay:method>\n    </pay:ProcessPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "ProcessPayment - blocked customer (REJECTED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status REJECTED\", () => pm.expect(pm.response.text()).to.match(/status>REJECTED</));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:ProcessPaymentRequest>\n      <pay:orderId>900045</pay:orderId>\n      <pay:customerId>BLOCKED</pay:customerId>\n      <pay:amount>20.00</pay:amount>\n      <pay:currency>TND</pay:currency>\n      <pay:method>CARD</pay:method>\n    </pay:ProcessPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "ProcessPayment - amount 0 (fault INVALID_AMOUNT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"500 SOAP Fault\", () => pm.response.to.have.status(500));",
+                  "pm.test(\"SOAP Client fault INVALID_AMOUNT\", () => {",
+                  "    const xml = pm.response.text();",
+                  "    pm.expect(xml).to.include(\"SOAP-ENV:Client\");",
+                  "    pm.expect(xml).to.include(\"<faultstring xml:lang=\\\"en\\\">INVALID_AMOUNT:\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:ProcessPaymentRequest>\n      <pay:orderId>900044</pay:orderId>\n      <pay:customerId>customer-1</pay:customerId>\n      <pay:amount>0</pay:amount>\n      <pay:currency>TND</pay:currency>\n      <pay:method>CARD</pay:method>\n    </pay:ProcessPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "ProcessPayment - currency not 3 letters (fault INVALID_REQUEST)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"500 SOAP Fault\", () => pm.response.to.have.status(500));",
+                  "pm.test(\"SOAP Client fault INVALID_REQUEST\", () => {",
+                  "    const xml = pm.response.text();",
+                  "    pm.expect(xml).to.include(\"SOAP-ENV:Client\");",
+                  "    pm.expect(xml).to.include(\"<faultstring xml:lang=\\\"en\\\">INVALID_REQUEST:\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:ProcessPaymentRequest>\n      <pay:orderId>900046</pay:orderId>\n      <pay:customerId>customer-1</pay:customerId>\n      <pay:amount>10.00</pay:amount>\n      <pay:currency>TN</pay:currency>\n      <pay:method>CARD</pay:method>\n    </pay:ProcessPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "ProcessPayment - does not match the XSD (fault INVALID_REQUEST)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"500 SOAP Fault\", () => pm.response.to.have.status(500));",
+                  "pm.test(\"SOAP Client fault INVALID_REQUEST\", () => {",
+                  "    const xml = pm.response.text();",
+                  "    pm.expect(xml).to.include(\"SOAP-ENV:Client\");",
+                  "    pm.expect(xml).to.include(\"<faultstring xml:lang=\\\"en\\\">INVALID_REQUEST:\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:ProcessPaymentRequest>\n      <pay:orderId>900047</pay:orderId>\n      <pay:customerId>customer-1</pay:customerId>\n      <pay:amount>10.00</pay:amount>\n      <pay:currency>TND</pay:currency>\n      <pay:method>BITCOIN</pay:method>\n    </pay:ProcessPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "VerifyPayment - existing transaction",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"status APPROVED\", () => pm.expect(pm.response.text()).to.match(/status>APPROVED</));",
+                  "pm.test(\"orderId 900042\", () => pm.expect(pm.response.text()).to.match(/orderId>900042</));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:VerifyPaymentRequest>\n      <pay:transactionId>{{transactionId}}</pay:transactionId>\n    </pay:VerifyPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        },
+        {
+          "name": "VerifyPayment - unknown transaction (fault TRANSACTION_NOT_FOUND)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"500 SOAP Fault\", () => pm.response.to.have.status(500));",
+                  "pm.test(\"SOAP Client fault TRANSACTION_NOT_FOUND\", () => {",
+                  "    const xml = pm.response.text();",
+                  "    pm.expect(xml).to.include(\"SOAP-ENV:Client\");",
+                  "    pm.expect(xml).to.include(\"<faultstring xml:lang=\\\"en\\\">TRANSACTION_NOT_FOUND:\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/xml; charset=utf-8"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"\n                  xmlns:pay=\"http://smartrestaurant.com/payment\">\n  <soapenv:Header/>\n  <soapenv:Body>\n    <pay:VerifyPaymentRequest>\n      <pay:transactionId>TX-does-not-exist</pay:transactionId>\n    </pay:VerifyPaymentRequest>\n  </soapenv:Body>\n</soapenv:Envelope>",
+              "options": {
+                "raw": {
+                  "language": "xml"
+                }
+              }
+            },
+            "url": "{{paymentUrl}}/ws"
+          }
+        }
+      ]
+    }
+  ]
+}
