@@ -6,6 +6,7 @@ import com.smartrestaurant.order.model.CustomerOrder;
 import com.smartrestaurant.order.model.OrderLine;
 import com.smartrestaurant.order.model.OrderStatus;
 import com.smartrestaurant.order.model.PaymentMethod;
+import com.smartrestaurant.order.service.OrderStatusEvent;
 
 import java.time.Instant;
 
@@ -77,5 +78,14 @@ public final class OrderMapper {
             case PAYMENT_METHOD_WALLET -> PaymentMethod.WALLET;
             default -> throw new InvalidOrderException("payment_method is required");
         };
+    }
+
+    public static OrderStatusUpdate toUpdate(OrderStatusEvent event) {
+        return OrderStatusUpdate.newBuilder()
+                .setOrderId(event.orderId())
+                .setStatus(toProto(event.status()))
+                .setMessage(event.message() == null ? "" : event.message())
+                .setChangedAt(toTimestamp(event.at()))
+                .build();
     }
 }

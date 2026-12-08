@@ -1,17 +1,23 @@
 package com.smartrestaurant.order.service;
 
 import com.smartrestaurant.order.client.DishDto;
+import com.smartrestaurant.order.client.PaymentClient;
+import com.smartrestaurant.order.client.PaymentResult;
 import com.smartrestaurant.order.client.RestaurantClient;
 import com.smartrestaurant.order.exception.DishNotFoundException;
 import com.smartrestaurant.order.exception.DishUnavailableException;
+import com.smartrestaurant.order.exception.DownstreamUnavailableException;
 import com.smartrestaurant.order.exception.InvalidOrderException;
 import com.smartrestaurant.order.exception.InvalidStatusTransitionException;
 import com.smartrestaurant.order.exception.OrderNotFoundException;
+import com.smartrestaurant.order.exception.PaymentFaultException;
 import com.smartrestaurant.order.model.CustomerOrder;
 import com.smartrestaurant.order.model.OrderLine;
 import com.smartrestaurant.order.model.OrderStatus;
 import com.smartrestaurant.order.model.PaymentMethod;
 import com.smartrestaurant.order.repository.OrderRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,17 +29,24 @@ import java.util.List;
 @Service
 public class OrderService {
 
+    private static final Logger log = LoggerFactory.getLogger(OrderService.class);
+
     private final OrderRepository orderRepository;
     private final RestaurantClient restaurantClient;
+    private final PaymentClient paymentClient;
+    private final OrderEventPublisher eventPublisher;
 
-    public OrderService(OrderRepository orderRepository, RestaurantClient restaurantClient) {
+    public OrderService(OrderRepository orderRepository, RestaurantClient restaurantClient,
+                        PaymentClient paymentClient, OrderEventPublisher eventPublisher) {
         this.orderRepository = orderRepository;
         this.restaurantClient = restaurantClient;
+        this.paymentClient = paymentClient;
+        this.eventPublisher = eventPublisher;
     }
 
     /**
-     * Validates the request, checks every dish with the Restaurant Service (REST),
-     * computes the total and stores the order as PENDING.
+     * 1. validates the request, 2. checks every dish with the Restaurant Service (REST),
+     * 3. stores the order as PENDING, 4. asks the Payment Service (SOAP) and updates the status.
      * Not @Transactional on purpose: no DB connection is held during network calls.
      */
     public CustomerOrder createOrder(String customerId, long restaurantId, List<OrderItemCommand> items,
@@ -72,8 +85,35 @@ public class OrderService {
         }
         order.setTotalAmount(total.setScale(2, RoundingMode.HALF_UP));
 
-        // Payment (SOAP call) is added in the next step.
-        return orderRepository.save(order);
+        // saved first: the order id is the payment reference (and the idempotency key of the Payment Service)
+        CustomerOrder saved = orderRepository.save(order);
+        applyPayment(saved);
+        CustomerOrder result = orderRepository.save(saved);
+        eventPublisher.publish(OrderStatusEvent.of(result));
+        return result;
+    }
+
+    private void applyPayment(CustomerOrder order) {
+        try {
+            PaymentResult payment = paymentClient.process(order.getId(), order.getCustomerId(),
+                    order.getTotalAmount(), order.getCurrency(), order.getPaymentMethod());
+            order.setTransactionId(payment.transactionId());
+            if (payment.approved()) {
+                order.changeStatus(OrderStatus.CONFIRMED, "Payment approved");
+            } else {
+                order.changeStatus(OrderStatus.PAYMENT_FAILED, shorten("Payment rejected: " + payment.message()));
+            }
+        } catch (PaymentFaultException e) {
+            order.changeStatus(OrderStatus.PAYMENT_FAILED, shorten("Payment error: " + e.getMessage()));
+        } catch (DownstreamUnavailableException e) {
+            // degraded mode: the order is not lost, it stays PENDING
+            log.warn("Payment service unavailable for order {}", order.getId(), e);
+            order.changeStatus(OrderStatus.PENDING, "Payment service unavailable, order kept pending");
+        }
+    }
+
+    private static String shorten(String text) {
+        return text.length() <= 255 ? text : text.substring(0, 255);
     }
 
     @Transactional(readOnly = true)
@@ -90,6 +130,8 @@ public class OrderService {
                     "Cannot change order " + orderId + " from " + order.getStatus() + " to " + newStatus);
         }
         order.changeStatus(newStatus, "Status changed to " + newStatus);
-        return orderRepository.save(order);
+        CustomerOrder saved = orderRepository.save(order);
+        eventPublisher.publish(OrderStatusEvent.of(saved));
+        return saved;
     }
 }
