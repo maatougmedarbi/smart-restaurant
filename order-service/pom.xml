@@ -21,6 +21,7 @@
     <java.version>17</java.version>
     <grpc.version>1.62.2</grpc.version>
     <protobuf.version>3.25.3</protobuf.version>
+    <resilience4j.version>2.2.0</resilience4j.version>
     <grpc-spring-boot.version>3.1.0.RELEASE</grpc-spring-boot.version>
   </properties>
 
@@ -64,6 +65,11 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web-services</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.resilience4j</groupId>
+      <artifactId>resilience4j-spring-boot3</artifactId>
+      <version>${resilience4j.version}</version>
     </dependency>
 
     <dependency>

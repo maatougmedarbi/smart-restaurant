@@ -97,6 +97,11 @@ public class OrderService {
         try {
             PaymentResult payment = paymentClient.process(order.getId(), order.getCustomerId(),
                     order.getTotalAmount(), order.getCurrency(), order.getPaymentMethod());
+            if (payment.deferred()) {
+                // fallback of the circuit breaker: the order is not lost, it stays PENDING
+                order.changeStatus(OrderStatus.PENDING, "Payment service unavailable, order kept pending");
+                return;
+            }
             order.setTransactionId(payment.transactionId());
             if (payment.approved()) {
                 order.changeStatus(OrderStatus.CONFIRMED, "Payment approved");
