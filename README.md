@@ -1,2 +1,156 @@
-# smart-restaurant
-Smart Restaurant - microservices with Spring Boot 3 (REST, gRPC, SOAP) and Docker Compose - Mini-projet SOA
+# Smart Restaurant
+
+Mini-projet SOA: a food-ordering platform split into microservices that talk to each other with
+**three different protocols**: REST/JSON, gRPC (with server streaming) and SOAP. Each service is a
+Spring Boot 3 application (Java 17) with its own PostgreSQL database, and the whole system starts with
+one `docker compose` command.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client([Client: Postman / grpcurl]) -->|"REST /api/v1 + gRPC"| gw[api-gateway<br/>nginx :8080]
+    gw -->|REST| rs[restaurant-service<br/>REST :8081]
+    gw -->|gRPC| os[order-service<br/>gRPC :9090, HTTP :8082]
+    os -->|"REST GET /api/v1/dishes/{id}"| rs
+    os -->|"SOAP ProcessPayment"| ps[payment-service<br/>SOAP :8083]
+    rs --- rdb[(restaurant-db)]
+    os --- odb[(order-db)]
+    ps --- pdb[(payment-db)]
+```
+
+| Service | Protocol | Role | Port(s) | Author |
+|---|---|---|---|---|
+| `api-gateway` | nginx (HTTP/1.1 + HTTP/2) | Single entry point: REST to restaurant, gRPC to order | 8080 | Maatoug Mohamed Larbi |
+| `restaurant-service` | REST/JSON, OpenAPI | Restaurants, menus, dishes (CRUD, availability) | 8081 | Sajed Dhiab |
+| `order-service` | gRPC (unary + server streaming) | Creates orders, checks dishes (REST), pays (SOAP), streams status changes | 9090 (gRPC), 8082 (Actuator) | Maatoug Mohamed Larbi |
+| `payment-service` | SOAP, contract-first (XSD to WSDL) | Simulated payment provider, idempotent by orderId | 8083 | Sajed Dhiab |
+| `restaurant-db`, `order-db`, `payment-db` | PostgreSQL 16 | One database per service, never shared | internal only | |
+
+**Creating an order:**
+
+1. The client calls `CreateOrder` (gRPC).
+2. order-service calls `GET /api/v1/dishes/{id}` on restaurant-service for each dish, to check that the dish exists, is available and belongs to the restaurant, and to read its price.
+3. order-service stores the order as `PENDING`.
+4. order-service calls `ProcessPayment` on payment-service (SOAP).
+5. The order becomes `CONFIRMED` (payment approved), `PAYMENT_FAILED` (payment rejected) or stays `PENDING` (payment-service unavailable, handled by the fallback).
+
+Every status change is pushed to the clients of `WatchOrder`.
+
+Services find each other by their **Compose service name** (Docker DNS): order-service uses
+`http://restaurant-service:8081` and `http://payment-service:8083/ws`.
+
+## Quick start
+
+Requirements: Docker Desktop (Compose v2). Nothing else: the Java code is compiled inside the images
+(multi-stage Dockerfiles).
+
+```powershell
+copy .env.example .env          # then change the passwords in .env (this file is git-ignored)
+docker compose up --build -d    # first build takes a few minutes (Maven downloads)
+docker compose ps               # wait until the 7 containers are "healthy"
+```
+
+If port 8080 is already used on your machine, set `GATEWAY_PORT=8088` (or another free port) in `.env`.
+Same idea for `RESTAURANT_PORT`, `ORDER_HTTP_PORT`, `PAYMENT_PORT` and `ORDER_GRPC_PORT`.
+
+Stop: `docker compose down` (add `-v` to also delete the databases).
+
+## Useful URLs
+
+| What | URL |
+|---|---|
+| Gateway health | http://localhost:8080/healthz |
+| REST through the gateway | http://localhost:8080/api/v1/restaurants |
+| Swagger UI (restaurant) | http://localhost:8081/swagger-ui.html |
+| WSDL (payment) | http://localhost:8083/ws/payment.wsdl |
+| Circuit breaker state (order) | http://localhost:8082/actuator/circuitbreakers |
+| Health of each service | `http://localhost:8081/actuator/health`, `:8082`, `:8083` |
+| gRPC | `localhost:8080` (through the gateway) or `localhost:9090` (direct); server reflection is enabled |
+
+## Try it
+
+**REST** (seed data: 3 restaurants, dishes 1 to 12, dish 4 is unavailable):
+
+```powershell
+curl.exe http://localhost:8080/api/v1/restaurants
+curl.exe http://localhost:8080/api/v1/restaurants/1/dishes
+curl.exe http://localhost:8080/api/v1/dishes/999        # 404 with the common error JSON
+```
+
+**SOAP** (sample requests in `payment-service/requests/`):
+
+```powershell
+curl.exe -X POST http://localhost:8083/ws -H "Content-Type: text/xml; charset=utf-8" --data-binary "@payment-service/requests/process-payment.xml"
+```
+
+**gRPC**: Postman (New, gRPC, `localhost:8080`, use server reflection) or
+[grpcurl](https://github.com/fullstorydev/grpcurl):
+
+```bash
+grpcurl -plaintext localhost:8080 list
+grpcurl -plaintext -d '{"customer_id":"C-100","restaurant_id":1,"items":[{"dish_id":1,"quantity":2}],"payment_method":"PAYMENT_METHOD_CARD","delivery_address":"12 Rue de Carthage, Tunis"}' localhost:8080 smartrestaurant.order.v1.OrderService/CreateOrder
+grpcurl -plaintext -d '{"order_id":1}' localhost:8080 smartrestaurant.order.v1.OrderService/WatchOrder        # keep it open
+grpcurl -plaintext -d '{"order_id":1,"new_status":"ORDER_STATUS_PREPARING"}' localhost:8080 smartrestaurant.order.v1.OrderService/UpdateOrderStatus
+```
+
+Expected results:
+
+| Request | Result |
+|---|---|
+| Normal order | `ORDER_STATUS_CONFIRMED` with a `TX-...` transaction id |
+| Total above 500 TND, or `customer_id` = `BLOCKED` | `ORDER_STATUS_PAYMENT_FAILED`, a normal response and not an error |
+| Dish 4 | `FAILED_PRECONDITION` |
+| Unknown dish | `NOT_FOUND` |
+| Dish of another restaurant | `INVALID_ARGUMENT` |
+
+**Postman**: import `postman/smart-restaurant-sajed.postman_collection.json` (REST and SOAP, 66 tests),
+then run it with the Collection Runner.
+
+## Resilience demo
+
+The SOAP call from order-service to payment-service has timeouts (connect 2 s, read 3 s), a retry
+(3 attempts, exponential backoff), a circuit breaker and a fallback (Resilience4j). Retrying is safe because
+payment-service is **idempotent by orderId**.
+
+1. **Payment service down**: `docker compose stop payment-service`, then create an order. The order is not
+   lost: it stays `PENDING` ("Payment service unavailable, order kept pending"). After a few failed calls the
+   circuit breaker is `OPEN` (see `/actuator/circuitbreakers`) and answers immediately with the fallback.
+   Restore with `docker compose start payment-service`.
+2. **Payment service slow**: set `PAYMENT_SIMULATED_DELAY_MS=5000` in `.env`, run
+   `docker compose up -d payment-service` and `docker compose restart order-service` (resets the circuit
+   breaker), then create an order. It takes about 10 s: 3 attempts that each time out after 3 s, then the
+   fallback. The payment-service logs show `Idempotent replay` for the 2nd and 3rd attempts: the customer is
+   charged once only. Set the value back to `0` and run `docker compose up -d payment-service` again.
+
+## Contracts (written before the code)
+
+| Contract | File |
+|---|---|
+| REST (OpenAPI 3) | `contracts/openapi/restaurant-v1.yaml` |
+| SOAP (XSD + WSDL) | `contracts/soap/payment.xsd`, `contracts/soap/payment.wsdl` |
+| gRPC (Protocol Buffers) | `contracts/proto/order.proto` |
+
+## Tests
+
+Each service has its own unit and integration tests. They run on H2 or mocks, so no Docker is needed:
+
+```powershell
+mvn -f restaurant-service/pom.xml test
+mvn -f payment-service/pom.xml test
+mvn -f order-service/pom.xml test
+```
+
+## Repository layout
+
+```
+api-gateway/          nginx.conf + Dockerfile
+restaurant-service/   REST service (README inside)
+order-service/        gRPC service (README inside)
+payment-service/      SOAP service (README inside, sample SOAP requests in requests/)
+contracts/            OpenAPI, XSD/WSDL, proto
+postman/              Postman collection (REST + SOAP)
+docs/                 report sections (French)
+docker-compose.yml    the whole system
+.env.example          every configuration variable (copy it to .env)
+```
