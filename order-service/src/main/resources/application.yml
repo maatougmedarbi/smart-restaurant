@@ -32,6 +32,14 @@ payment:
     connect-timeout-ms: ${PAYMENT_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${PAYMENT_READ_TIMEOUT_MS:3000}
 
+# Orders kept PENDING because the Payment Service was unavailable are paid again automatically
+# (safe: the Payment Service is idempotent by orderId)
+order:
+  pending-retry:
+    enabled: ${ORDER_PENDING_RETRY_ENABLED:true}
+    interval-ms: ${ORDER_PENDING_RETRY_INTERVAL_MS:15000}  # one round every 15 s
+    min-age-ms: ${ORDER_PENDING_RETRY_MIN_AGE_MS:30000}    # only orders created more than 30 s ago
+
 management:
   endpoints:
     web:
