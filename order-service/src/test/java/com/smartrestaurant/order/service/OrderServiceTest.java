@@ -22,13 +22,18 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Unit tests of the business logic: no Spring, no database; REST and SOAP clients are mocked. */
@@ -160,5 +165,68 @@ class OrderServiceTest {
         when(orderRepository.findById(1L)).thenReturn(Optional.of(pendingOrder()));
         assertThrows(InvalidStatusTransitionException.class,
                 () -> orderService.updateStatus(1L, OrderStatus.DELIVERED));
+    }
+
+    // ---- automatic retry of the orders kept PENDING by the payment fallback ----
+
+    private CustomerOrder pendingOrder(long id) {
+        CustomerOrder order = new CustomerOrder("c1", 10L, "Monastir", PaymentMethod.CARD);
+        ReflectionTestUtils.setField(order, "id", id);
+        order.setTotalAmount(new BigDecimal("25.00"));
+        return order;
+    }
+
+    private void pendingOrdersInDb(CustomerOrder... orders) {
+        when(orderRepository.findByStatusAndCreatedAtBeforeOrderByIdAsc(eq(OrderStatus.PENDING), any(Instant.class)))
+                .thenReturn(List.of(orders));
+        for (CustomerOrder order : orders) {
+            // the order as it is currently stored: still PENDING
+            lenient().when(orderRepository.findById(order.getId())).thenReturn(Optional.of(pendingOrder(order.getId())));
+        }
+    }
+
+    @Test
+    void retryPendingPayments_paymentBack_confirmsAndNotifiesWatchers() {
+        CustomerOrder order = pendingOrder(7);
+        pendingOrdersInDb(order);
+        paymentReturns(new PaymentResult("TX-7", true, "Payment approved"));
+
+        assertEquals(1, orderService.retryPendingPayments(Instant.now()));
+
+        assertEquals(OrderStatus.CONFIRMED, order.getStatus());
+        assertEquals("TX-7", order.getTransactionId());
+        verify(orderRepository).save(order);
+        verify(eventPublisher).publish(any(OrderStatusEvent.class)); // WatchOrder streams get CONFIRMED
+    }
+
+    @Test
+    void retryPendingPayments_paymentStillDown_keepsPendingAndStopsTheRound() {
+        CustomerOrder first = pendingOrder(7);
+        CustomerOrder second = pendingOrder(8);
+        pendingOrdersInDb(first, second);
+        paymentReturns(PaymentResult.deferred("circuit open"));
+
+        assertEquals(0, orderService.retryPendingPayments(Instant.now()));
+
+        assertEquals(OrderStatus.PENDING, first.getStatus());
+        verify(paymentClient, times(1)).process(any(), any(), any(), any(), any()); // order 8 waits for next round
+        verify(orderRepository, never()).save(any());
+        verify(eventPublisher, never()).publish(any());
+    }
+
+    @Test
+    void retryPendingPayments_orderCancelledMeanwhile_isNotOverwritten() {
+        CustomerOrder order = pendingOrder(7);
+        when(orderRepository.findByStatusAndCreatedAtBeforeOrderByIdAsc(eq(OrderStatus.PENDING), any(Instant.class)))
+                .thenReturn(List.of(order));
+        CustomerOrder cancelled = pendingOrder(7);
+        cancelled.changeStatus(OrderStatus.CANCELLED, "Status changed to CANCELLED");
+        when(orderRepository.findById(7L)).thenReturn(Optional.of(cancelled));
+        paymentReturns(new PaymentResult("TX-7", true, "Payment approved"));
+
+        assertEquals(0, orderService.retryPendingPayments(Instant.now()));
+
+        verify(orderRepository, never()).save(any());
+        verify(eventPublisher, never()).publish(any());
     }
 }

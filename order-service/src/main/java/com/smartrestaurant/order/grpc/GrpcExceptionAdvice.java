@@ -6,6 +6,7 @@ import com.smartrestaurant.order.exception.DownstreamUnavailableException;
 import com.smartrestaurant.order.exception.InvalidOrderException;
 import com.smartrestaurant.order.exception.InvalidStatusTransitionException;
 import com.smartrestaurant.order.exception.OrderNotFoundException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.grpc.Status;
 import net.devh.boot.grpc.server.advice.GrpcAdvice;
 import net.devh.boot.grpc.server.advice.GrpcExceptionHandler;
@@ -36,6 +37,13 @@ public class GrpcExceptionAdvice {
     @GrpcExceptionHandler(DownstreamUnavailableException.class)
     public Status handleDownstream(DownstreamUnavailableException e) {
         log.warn("Downstream service unavailable", e);
+        return Status.UNAVAILABLE.withDescription(e.getMessage());
+    }
+
+    /** The restaurant circuit breaker is open: the call was not even tried, the service is considered down. */
+    @GrpcExceptionHandler(CallNotPermittedException.class)
+    public Status handleOpenCircuit(CallNotPermittedException e) {
+        log.warn("Call rejected by an open circuit breaker: {}", e.getMessage());
         return Status.UNAVAILABLE.withDescription(e.getMessage());
     }
 

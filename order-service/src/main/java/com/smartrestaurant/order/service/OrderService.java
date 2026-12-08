@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.List;
 
 /** Business logic of the Order Service. It knows nothing about gRPC. */
@@ -115,6 +116,43 @@ public class OrderService {
             log.warn("Payment service unavailable for order {}", order.getId(), e);
             order.changeStatus(OrderStatus.PENDING, "Payment service unavailable, order kept pending");
         }
+    }
+
+    /**
+     * Retries the payment of the orders left PENDING because the Payment Service was unavailable
+     * (called regularly by {@link PendingPaymentRetryJob}). Safe: the Payment Service is idempotent by orderId,
+     * so an order that was in fact already paid gets its stored transaction back and is never charged twice.
+     * Not @Transactional on purpose: no DB connection is held during the SOAP calls.
+     *
+     * @param createdBefore only orders created before this time (leaves alone the orders still being created)
+     * @return the number of orders whose status changed
+     */
+    public int retryPendingPayments(Instant createdBefore) {
+        int changed = 0;
+        for (CustomerOrder order : orderRepository.findByStatusAndCreatedAtBeforeOrderByIdAsc(
+                OrderStatus.PENDING, createdBefore)) {
+            applyPayment(order);
+            if (order.getStatus() == OrderStatus.PENDING) {
+                // Payment Service still unavailable: no need to try the other orders now, wait for the next round
+                break;
+            }
+            if (!isStillPending(order.getId())) {
+                // the order changed meanwhile (for example it was cancelled): do not overwrite it
+                log.warn("Order {} is no longer pending, payment retry result ignored", order.getId());
+                continue;
+            }
+            CustomerOrder saved = orderRepository.save(order);
+            eventPublisher.publish(OrderStatusEvent.of(saved));
+            log.info("Pending order {} retried: {}", saved.getId(), saved.getStatus());
+            changed++;
+        }
+        return changed;
+    }
+
+    private boolean isStillPending(long orderId) {
+        return orderRepository.findById(orderId)
+                .map(current -> current.getStatus() == OrderStatus.PENDING)
+                .orElse(false);
     }
 
     /** The Payment Service already starts its message with "Payment rejected": do not add the prefix twice. */

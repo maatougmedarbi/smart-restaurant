@@ -109,19 +109,25 @@ then run it with the Collection Runner.
 
 ## Resilience demo
 
-The SOAP call from order-service to payment-service has timeouts (connect 2 s, read 3 s), a retry
-(3 attempts, exponential backoff), a circuit breaker and a fallback (Resilience4j). Retrying is safe because
-payment-service is **idempotent by orderId**.
+Both calls of order-service have timeouts (connect 2 s, read 3 s), a retry (3 attempts, exponential backoff)
+and a circuit breaker (Resilience4j). The SOAP call also has a fallback. Retrying is safe because
+payment-service is **idempotent by orderId** and the REST call is a `GET`. Details in `order-service/README.md`.
 
-1. **Payment service down**: `docker compose stop payment-service`, then create an order. The order is not
-   lost: it stays `PENDING` ("Payment service unavailable, order kept pending"). After a few failed calls the
-   circuit breaker is `OPEN` (see `/actuator/circuitbreakers`) and answers immediately with the fallback.
-   Restore with `docker compose start payment-service`.
+1. **Payment service down**: `docker compose stop payment-service`, then create an order and keep a
+   `WatchOrder` stream open on it. The order is not lost: it stays `PENDING` ("Payment service unavailable,
+   order kept pending"). After a few failed calls the circuit breaker is `OPEN` (see `/actuator/circuitbreakers`)
+   and answers immediately with the fallback. Now `docker compose start payment-service`: within about 30 s
+   the background job pays the order again and the stream shows `CONFIRMED` without any client action.
 2. **Payment service slow**: set `PAYMENT_SIMULATED_DELAY_MS=5000` in `.env`, run
    `docker compose up -d payment-service` and `docker compose restart order-service` (resets the circuit
    breaker), then create an order. It takes about 10 s: 3 attempts that each time out after 3 s, then the
    fallback. The payment-service logs show `Idempotent replay` for the 2nd and 3rd attempts: the customer is
-   charged once only. Set the value back to `0` and run `docker compose up -d payment-service` again.
+   charged once only. Set the value back to `0` and run `docker compose up -d payment-service` again: the order,
+   still `PENDING`, becomes `CONFIRMED` with the transaction stored during the timeout.
+3. **Restaurant service down**: `docker compose stop restaurant-service`, then create orders. They are refused
+   with `UNAVAILABLE` (an order cannot be checked without its dishes); after a few failures the `restaurant`
+   circuit breaker is `OPEN` and the answer comes back at once. Restore with
+   `docker compose start restaurant-service`.
 
 ## Contracts (written before the code)
 

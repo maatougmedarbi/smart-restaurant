@@ -32,6 +32,14 @@ payment:
     connect-timeout-ms: ${PAYMENT_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${PAYMENT_READ_TIMEOUT_MS:3000}
 
+# Orders kept PENDING because the Payment Service was unavailable are paid again automatically
+# (safe: the Payment Service is idempotent by orderId)
+order:
+  pending-retry:
+    enabled: ${ORDER_PENDING_RETRY_ENABLED:true}
+    interval-ms: ${ORDER_PENDING_RETRY_INTERVAL_MS:15000}  # one round every 15 s
+    min-age-ms: ${ORDER_PENDING_RETRY_MIN_AGE_MS:30000}    # only orders created more than 30 s ago
+
 management:
   endpoints:
     web:
@@ -42,10 +50,19 @@ management:
       probes:
         enabled: true
 
-# Resilience of the SOAP call to the Payment Service (safe to retry: the Payment Service is idempotent by orderId)
+# Resilience of the calls to the other services:
+#  - payment: SOAP call, safe to retry because the Payment Service is idempotent by orderId
+#  - restaurant: REST GET, safe to retry because GET is idempotent
 resilience4j:
   retry:
     instances:
+      restaurant:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          - com.smartrestaurant.order.exception.DownstreamUnavailableException
       payment:
         max-attempts: 3
         wait-duration: 300ms
@@ -55,6 +72,15 @@ resilience4j:
           - com.smartrestaurant.order.exception.DownstreamUnavailableException
   circuitbreaker:
     instances:
+      restaurant:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 4
+        minimum-number-of-calls: 4
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 1
+        record-exceptions:
+          - com.smartrestaurant.order.exception.DownstreamUnavailableException
       payment:
         sliding-window-type: COUNT_BASED
         sliding-window-size: 4
