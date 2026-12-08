@@ -106,6 +106,14 @@ class OrderServiceTest {
     }
 
     @Test
+    void createOrder_deferredPayment_orderStaysPending() {
+        when(restaurantClient.findDish(1L)).thenReturn(Optional.of(dish(1, 10, "12.50", true)));
+        paymentReturns(PaymentResult.deferred("circuit open"));
+
+        assertEquals(OrderStatus.PENDING, create(List.of(new OrderItemCommand(1, 1))).getStatus());
+    }
+
+    @Test
     void createOrder_unknownDish_throwsNotFound() {
         when(restaurantClient.findDish(99L)).thenReturn(Optional.empty());
         assertThrows(DishNotFoundException.class, () -> create(List.of(new OrderItemCommand(99, 1))));
