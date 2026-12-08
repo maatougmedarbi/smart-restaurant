@@ -1,0 +1,14 @@
+<!-- Fault case: amount <= 0 gives a SOAP Client fault "INVALID_AMOUNT: amount must be greater than 0" -->
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                  xmlns:pay="http://smartrestaurant.com/payment">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <pay:ProcessPaymentRequest>
+      <pay:orderId>44</pay:orderId>
+      <pay:customerId>customer-1</pay:customerId>
+      <pay:amount>0</pay:amount>
+      <pay:currency>TND</pay:currency>
+      <pay:method>CARD</pay:method>
+    </pay:ProcessPaymentRequest>
+  </soapenv:Body>
+</soapenv:Envelope>

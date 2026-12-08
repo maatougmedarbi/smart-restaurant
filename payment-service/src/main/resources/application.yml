@@ -1,0 +1,32 @@
+# All runtime configuration comes from environment variables (cloud-native, 12-factor).
+# DB_USER and DB_PASSWORD have NO default on purpose: the service refuses to start without them.
+server:
+  port: ${SERVER_PORT:8083}
+
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/paymentdb}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+# Business settings of the simulated provider
+payment:
+  # Sleep this many milliseconds inside ProcessPayment (used to demo timeouts). 0 = no delay
+  simulated-delay-ms: ${PAYMENT_SIMULATED_DELAY_MS:0}
+  # Amounts strictly greater than this are REJECTED
+  max-amount: ${PAYMENT_MAX_AMOUNT:500}
+
+# Only health and info are exposed over HTTP
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+# No logging.file.* property: Spring Boot logs to standard output only
