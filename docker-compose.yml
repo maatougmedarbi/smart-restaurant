@@ -1,5 +1,7 @@
-# Smart Restaurant - the whole application starts with:  docker compose up --build
-# Requires a .env file (copy .env.example to .env). No secret is stored in this repository.
+# Smart Restaurant - the whole application starts with one command:  docker compose up --build
+# Every setting comes from an environment variable. Without a .env file, the development defaults below are
+# used (the same values as in .env.example, local throw-away databases only). For any real deployment, copy
+# .env.example to .env and set your own passwords: .env is git-ignored, so no real secret is in this repository.
 
 name: smart-restaurant
 
@@ -32,9 +34,9 @@ services:
     build: ./restaurant-service
     environment:
       SERVER_PORT: "8081"
-      DB_URL: jdbc:postgresql://restaurant-db:5432/${RESTAURANT_DB_NAME:?copy .env.example to .env}
-      DB_USER: ${RESTAURANT_DB_USER:?copy .env.example to .env}
-      DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:?copy .env.example to .env}
+      DB_URL: jdbc:postgresql://restaurant-db:5432/${RESTAURANT_DB_NAME:-restaurantdb}
+      DB_USER: ${RESTAURANT_DB_USER:-restaurant}
+      DB_PASSWORD: ${RESTAURANT_DB_PASSWORD:-change_me_restaurant}
     ports:
       - "${RESTAURANT_PORT:-8081}:8081"   # direct access, for tests and demo
     depends_on:
@@ -48,9 +50,9 @@ services:
   restaurant-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${RESTAURANT_DB_NAME:?copy .env.example to .env}
-      POSTGRES_USER: ${RESTAURANT_DB_USER:?copy .env.example to .env}
-      POSTGRES_PASSWORD: ${RESTAURANT_DB_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: ${RESTAURANT_DB_NAME:-restaurantdb}
+      POSTGRES_USER: ${RESTAURANT_DB_USER:-restaurant}
+      POSTGRES_PASSWORD: ${RESTAURANT_DB_PASSWORD:-change_me_restaurant}
     volumes:
       - restaurant-db-data:/var/lib/postgresql/data
     healthcheck:
@@ -65,9 +67,9 @@ services:
     build: ./payment-service
     environment:
       SERVER_PORT: "8083"
-      DB_URL: jdbc:postgresql://payment-db:5432/${PAYMENT_DB_NAME:?copy .env.example to .env}
-      DB_USER: ${PAYMENT_DB_USER:?copy .env.example to .env}
-      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?copy .env.example to .env}
+      DB_URL: jdbc:postgresql://payment-db:5432/${PAYMENT_DB_NAME:-paymentdb}
+      DB_USER: ${PAYMENT_DB_USER:-payment}
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-change_me_payment}
       PAYMENT_SIMULATED_DELAY_MS: ${PAYMENT_SIMULATED_DELAY_MS:-0}   # set to 5000 to demo a timeout
       PAYMENT_MAX_AMOUNT: ${PAYMENT_MAX_AMOUNT:-500}
     ports:
@@ -83,9 +85,9 @@ services:
   payment-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${PAYMENT_DB_NAME:?copy .env.example to .env}
-      POSTGRES_USER: ${PAYMENT_DB_USER:?copy .env.example to .env}
-      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-paymentdb}
+      POSTGRES_USER: ${PAYMENT_DB_USER:-payment}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-change_me_payment}
     volumes:
       - payment-db-data:/var/lib/postgresql/data
     healthcheck:
@@ -101,9 +103,9 @@ services:
     environment:
       SERVER_PORT: "8082"
       GRPC_PORT: "9090"
-      DB_URL: jdbc:postgresql://order-db:5432/${ORDER_DB_NAME:?copy .env.example to .env}
-      DB_USER: ${ORDER_DB_USER:?copy .env.example to .env}
-      DB_PASSWORD: ${ORDER_DB_PASSWORD:?copy .env.example to .env}
+      DB_URL: jdbc:postgresql://order-db:5432/${ORDER_DB_NAME:-orderdb}
+      DB_USER: ${ORDER_DB_USER:-orders}
+      DB_PASSWORD: ${ORDER_DB_PASSWORD:-change_me_order}
       # other services are reached through Docker's DNS (service names)
       RESTAURANT_SERVICE_URL: http://restaurant-service:8081
       PAYMENT_SERVICE_URL: http://payment-service:8083/ws
@@ -126,9 +128,9 @@ services:
   order-db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${ORDER_DB_NAME:?copy .env.example to .env}
-      POSTGRES_USER: ${ORDER_DB_USER:?copy .env.example to .env}
-      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: ${ORDER_DB_NAME:-orderdb}
+      POSTGRES_USER: ${ORDER_DB_USER:-orders}
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:-change_me_order}
     volumes:
       - order-db-data:/var/lib/postgresql/data
     healthcheck:
