@@ -10,8 +10,13 @@ one `docker compose` command.
 ```mermaid
 flowchart LR
     client([Client: Postman / grpcurl]) -->|"REST /api/v1 + gRPC"| gw[api-gateway<br/>nginx :8080]
+    browser([Browser: web console]) -->|"HTTP: /, /api/v1, /ws, /bff/v1"| gw
     gw -->|REST| rs[restaurant-service<br/>REST :8081]
     gw -->|gRPC| os[order-service<br/>gRPC :9090, HTTP :8082]
+    gw -->|SOAP| ps
+    gw -->|static files| fe[web-frontend<br/>React, nginx :80]
+    gw -->|"HTTP/JSON + SSE"| bff[web-bff<br/>BFF :8084]
+    bff -->|gRPC| os
     os -->|"REST GET /api/v1/dishes/{id}"| rs
     os -->|"SOAP ProcessPayment"| ps[payment-service<br/>SOAP :8083]
     rs --- rdb[(restaurant-db)]
@@ -21,11 +26,13 @@ flowchart LR
 
 | Service | Protocol | Role | Port(s) | Author |
 |---|---|---|---|---|
-| `api-gateway` | nginx (HTTP/1.1 + HTTP/2) | Single entry point: REST to restaurant, gRPC to order | 8080 | Maatoug Mohamed Larbi |
+| `api-gateway` | nginx (HTTP/1.1 + HTTP/2) | Single entry point: REST to restaurant, gRPC to order, SOAP to payment, `/bff` and the web console | 8080 | Maatoug Mohamed Larbi |
 | `restaurant-service` | REST/JSON, OpenAPI | Restaurants, menus, dishes (CRUD, availability) | 8081 | Sajed Dhiab |
 | `order-service` | gRPC (unary + server streaming) | Creates orders, checks dishes (REST), pays (SOAP), streams status changes | 9090 (gRPC), 8082 (Actuator) | Maatoug Mohamed Larbi |
 | `payment-service` | SOAP, contract-first (XSD to WSDL) | Simulated payment provider, idempotent by orderId | 8083 | Sajed Dhiab |
 | `restaurant-db`, `order-db`, `payment-db` | PostgreSQL 16 | One database per service, never shared | internal only | |
+| `web-bff` | HTTP/JSON + Server-Sent Events, gRPC client | Backend For Frontend of the web console (see below) | 8084, internal only | Maatoug Mohamed Larbi |
+| `web-frontend` | React 18 + TypeScript (static files, nginx) | Web console that drives and tests the three protocols | 80, internal only | Maatoug Mohamed Larbi |
 
 **Creating an order:**
 
@@ -47,7 +54,7 @@ Requirements: Docker Desktop (Compose v2). Nothing else: the Java code is compil
 
 ```powershell
 docker compose up --build -d    # one command; the first build takes a few minutes (Maven downloads)
-docker compose ps               # wait until the 7 containers are "healthy"
+docker compose ps               # wait until the 9 containers are "healthy"
 ```
 
 No `.env` file is needed: without one, Compose uses development defaults (the values of `.env.example`).
@@ -61,13 +68,46 @@ Stop: `docker compose down` (add `-v` to also delete the databases).
 
 | What | URL |
 |---|---|
+| **Web console** | http://localhost:8080/ |
 | Gateway health | http://localhost:8080/healthz |
 | REST through the gateway | http://localhost:8080/api/v1/restaurants |
 | Swagger UI (restaurant) | http://localhost:8081/swagger-ui.html |
-| WSDL (payment) | http://localhost:8083/ws/payment.wsdl |
+| WSDL (payment) | http://localhost:8083/ws/payment.wsdl (also through the gateway: http://localhost:8080/ws/payment.wsdl) |
 | Circuit breaker state (order) | http://localhost:8082/actuator/circuitbreakers |
 | Health of each service | `http://localhost:8081/actuator/health`, `:8082`, `:8083` |
 | gRPC | `localhost:8080` (through the gateway) or `localhost:9090` (direct); server reflection is enabled |
+
+## Web console
+
+Open **http://localhost:8080/** (or the `GATEWAY_PORT` you chose). The console is an extra on top of the
+required services: it uses only their public contracts, and the core services do not depend on it.
+
+| Page | Protocol | What it shows |
+|---|---|---|
+| Tableau de bord | BFF | Live architecture diagram, health and latency of every service, state of both circuit breakers (refreshed every 3 s) |
+| Restaurants | REST | Full CRUD of restaurants and dishes, cuisine and availability filters, `@Valid` field errors, HTTP codes |
+| Commandes | gRPC | CreateOrder with a client deadline, GetOrder, UpdateOrderStatus (allowed and forbidden transitions), live `WatchOrder` timeline |
+| Paiements | SOAP | Real XML envelopes for ProcessPayment and VerifyPayment, idempotent replay, every SOAP Fault, the WSDL |
+| Tests | all | 38 end-to-end scenarios of the three protocols in one click, run against the real system |
+
+A "Journal réseau" drawer lists every call with its protocol, HTTP status, duration and full request and response.
+
+**Why a BFF?** A browser cannot call a gRPC service directly: gRPC needs HTTP/2 with trailers, which browser
+JavaScript cannot read. Instead of changing order-service, `web-bff` follows the **Backend For Frontend** pattern
+(course, chapter 7, p. 243): a small Spring Boot service made for this one client. It exposes the order operations
+as HTTP/JSON under `/bff/v1/orders`, calls order-service with a real gRPC client and a deadline, translates gRPC
+status codes into HTTP codes (`NOT_FOUND` 404, `INVALID_ARGUMENT` 400, `FAILED_PRECONDITION` 409, `UNAVAILABLE` 503,
+`DEADLINE_EXCEEDED` 504) and relays the `WatchOrder` server stream to the browser as **Server-Sent Events**.
+It also aggregates the health of all services for the dashboard (`GET /bff/v1/system`). REST and SOAP need no
+translation: the console calls them through the gateway like any other client. Details in `web-bff/README.md`.
+
+To work on the console with hot reload (the stack must be running):
+
+```powershell
+cd web-frontend
+npm install
+$env:GATEWAY_URL = "http://localhost:8080"; npm run dev    # then open http://localhost:5173
+```
 
 ## Try it
 
@@ -159,7 +199,11 @@ Each service has its own unit and integration tests. They run on H2 or mocks, so
 mvn -f restaurant-service/pom.xml test
 mvn -f payment-service/pom.xml test
 mvn -f order-service/pom.xml test
+mvn -f web-bff/pom.xml test        # BFF against an in-process fake gRPC order service
 ```
+
+The web console is type-checked and built with `npm run build` (in `web-frontend/`, also done by its
+Dockerfile), and its "Tests" page runs the end-to-end scenarios against the running system.
 
 ## Repository layout
 
@@ -168,6 +212,8 @@ api-gateway/          nginx.conf + Dockerfile
 restaurant-service/   REST service (README inside)
 order-service/        gRPC service (README inside)
 payment-service/      SOAP service (README inside, sample SOAP requests in requests/)
+web-bff/              Backend For Frontend of the web console (README inside)
+web-frontend/         web console (React + TypeScript + Vite)
 contracts/            OpenAPI, XSD/WSDL, proto
 postman/              Postman collection (REST + SOAP)
 scripts/              grpcurl script with the main gRPC scenarios
