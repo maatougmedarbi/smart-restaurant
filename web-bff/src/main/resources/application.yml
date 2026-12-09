@@ -1,0 +1,37 @@
+server:
+  port: ${SERVER_PORT:8084}
+
+spring:
+  application:
+    name: web-bff
+
+# gRPC call to the Order Service. Every call has an explicit client deadline.
+order:
+  grpc:
+    target: ${ORDER_GRPC_TARGET:localhost:9090}
+
+bff:
+  grpc:
+    # deadline of a unary call (CreateOrder can take ~10 s when the Payment Service is slow: 3 attempts x 3 s)
+    deadline-ms: ${BFF_GRPC_DEADLINE_MS:15000}
+    # bounds of the deadline a client may choose with ?deadlineMs= (to demo DEADLINE_EXCEEDED)
+    min-deadline-ms: 100
+    max-deadline-ms: 60000
+    # deadline of a WatchOrder stream relayed as Server-Sent Events
+    watch-deadline-ms: ${BFF_WATCH_DEADLINE_MS:1800000}
+  # health aggregation for the console dashboard (HTTP calls to the Actuator of each service)
+  health:
+    connect-timeout-ms: 1000
+    read-timeout-ms: 2000
+    gateway-url: ${GATEWAY_URL:http://localhost:8080}
+    restaurant-url: ${RESTAURANT_SERVICE_URL:http://localhost:8081}
+    order-url: ${ORDER_SERVICE_HTTP_URL:http://localhost:8082}
+    payment-url: ${PAYMENT_SERVICE_HTTP_URL:http://localhost:8083}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+# No logging.file.* property: Spring Boot logs to standard output only
