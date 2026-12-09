@@ -140,6 +140,37 @@ services:
       retries: 10
     networks: [smart-restaurant-net]
 
+  # ------------------------------------------------------------------ Web console (optional extra, behind the gateway)
+  # Backend For Frontend: a browser cannot call gRPC directly, so web-bff exposes the order operations as
+  # HTTP/JSON (+ Server-Sent Events for WatchOrder) and calls order-service over gRPC. Reached through the gateway
+  # at /bff/v1/..., so it publishes no port. The core services do not depend on it.
+  web-bff:
+    build: ./web-bff
+    environment:
+      SERVER_PORT: "8084"
+      ORDER_GRPC_TARGET: order-service:9090
+      GATEWAY_URL: http://api-gateway:8080
+      RESTAURANT_SERVICE_URL: http://restaurant-service:8081
+      ORDER_SERVICE_HTTP_URL: http://order-service:8082
+      PAYMENT_SERVICE_HTTP_URL: http://payment-service:8083
+    depends_on:
+      order-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8084/actuator/health || exit 1"]
+      <<: *java-healthcheck
+    networks: [smart-restaurant-net]
+
+  # The React console (static files), served at http://localhost:${GATEWAY_PORT}/ through the gateway.
+  web-frontend:
+    build: ./web-frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [smart-restaurant-net]
+
 networks:
   smart-restaurant-net:
     driver: bridge
