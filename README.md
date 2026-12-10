@@ -217,7 +217,7 @@ web-frontend/         web console (React + TypeScript + Vite)
 contracts/            OpenAPI, XSD/WSDL, proto
 postman/              Postman collection (REST + SOAP)
 scripts/              grpcurl script with the main gRPC scenarios
-docs/                 report sections (French)
+docs/                 report (French): docs/rapport/Rapport-Smart-Restaurant.pdf, built from rapport.md
 docker-compose.yml    the whole system
 .env.example          every configuration variable with its default (copy it to .env to change them)
 ```
